@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Physical AI Simulation — Inventory</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+               background: #1a1a2e; color: #eee; padding: 20px; }
+        h1 { text-align: center; color: #e0e0e0; margin-bottom: 5px; font-size: 1.6em; }
+        .subtitle { text-align: center; color: #888; margin-bottom: 20px; font-size: 0.9em; }
+
+        /* Summary cards */
+        .summary { display: flex; gap: 15px; margin-bottom: 20px; flex-wrap: wrap; }
+        .card { background: #16213e; border-radius: 8px; padding: 15px 20px; flex: 1; min-width: 140px;
+                border: 1px solid #0f3460; }
+        .card h3 { color: #888; font-size: 0.75em; text-transform: uppercase; letter-spacing: 1px; }
+        .card .value { font-size: 2em; font-weight: bold; color: #e94560; margin-top: 4px; }
+        .card .detail { font-size: 0.8em; color: #aaa; margin-top: 6px; }
+
+        /* Controls bar */
+        .controls { display: flex; gap: 10px; margin-bottom: 15px; align-items: center; flex-wrap: wrap; }
+        .controls select, .controls input, .controls button {
+            padding: 8px 12px; border-radius: 5px; border: 1px solid #0f3460;
+            background: #16213e; color: #eee; font-size: 0.9em; }
+        .controls button { background: #e94560; border-color: #e94560; cursor: pointer;
+                           font-weight: bold; }
+        .controls button:hover { background: #c73550; }
+        .controls button.secondary { background: #0f3460; border-color: #0f3460; }
+        .controls button.secondary:hover { background: #1a4a7a; }
+        .controls input { min-width: 200px; }
+
+        /* Table */
+        table { width: 100%; border-collapse: collapse; background: #16213e;
+                border-radius: 8px; overflow: hidden; }
+        th { background: #0f3460; padding: 10px 12px; text-align: left; font-size: 0.8em;
+             text-transform: uppercase; letter-spacing: 0.5px; color: #aaa; cursor: pointer; }
+        th:hover { color: #fff; }
+        td { padding: 9px 12px; border-bottom: 1px solid #1a1a2e; font-size: 0.9em; }
+        tr:hover td { background: #1a2744; }
+
+        /* Status badges */
+        .badge { padding: 3px 8px; border-radius: 10px; font-size: 0.75em; font-weight: bold;
+                 display: inline-block; }
+        .badge.received { background: #ffc107; color: #000; }
+        .badge.stored { background: #28a745; color: #fff; }
+        .badge.in_use, .badge.in-use { background: #17a2b8; color: #fff; }
+        .badge.disposed { background: #6c757d; color: #fff; }
+
+        /* Room tags */
+        .room-tag { padding: 2px 7px; border-radius: 4px; font-size: 0.8em; }
+        .room-tag.receiving { background: #4a2800; color: #ffa040; }
+        .room-tag.store_room, .room-tag.store-room { background: #002a00; color: #40ff40; }
+        .room-tag.lab { background: #002a4a; color: #40a0ff; }
+        .room-tag.office { background: #2a002a; color: #ff80ff; }
+        .room-tag.kitchen { background: #4a4a00; color: #ffff40; }
+
+        /* Modal */
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+                         background: rgba(0,0,0,0.7); z-index: 1000; justify-content: center; align-items: center; }
+        .modal-overlay.active { display: flex; }
+        .modal { background: #16213e; border-radius: 10px; padding: 25px; width: 450px; max-width: 95%;
+                 border: 1px solid #0f3460; }
+        .modal h2 { margin-bottom: 15px; color: #e94560; }
+        .modal label { display: block; margin-bottom: 4px; color: #aaa; font-size: 0.85em; }
+        .modal input, .modal select { width: 100%; padding: 8px; margin-bottom: 12px; border-radius: 5px;
+                                       border: 1px solid #0f3460; background: #1a1a2e; color: #eee; }
+        .modal .btn-row { display: flex; gap: 10px; margin-top: 10px; }
+        .modal button { flex: 1; padding: 10px; border-radius: 5px; border: none; cursor: pointer;
+                        font-weight: bold; font-size: 0.9em; }
+        .modal .btn-save { background: #e94560; color: #fff; }
+        .modal .btn-cancel { background: #333; color: #aaa; }
+
+        /* History */
+        .history-list { max-height: 300px; overflow-y: auto; }
+        .history-item { padding: 8px; border-bottom: 1px solid #1a1a2e; font-size: 0.85em; }
+        .history-item .action { color: #e94560; font-weight: bold; }
+        .history-item .time { color: #666; font-size: 0.8em; }
+
+        .api-status { text-align: center; padding: 5px; font-size: 0.8em; }
+        .api-status.ok { color: #28a745; }
+        .api-status.err { color: #e94560; }
+        .clickable { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; }
+    </style>
+</head>
+<body>
+    <h1>Physical AI Simulation</h1>
+    <p class="subtitle">Inventory Management Dashboard</p>
+    <div id="apiStatus" class="api-status">Connecting...</div>
+
+    <!-- Summary cards -->
+    <div class="summary" id="summaryCards"></div>
+
+    <!-- Controls -->
+    <div class="controls">
+        <select id="filterRoom">
+            <option value="">All Rooms</option>
+            <option value="receiving">Receiving</option>
+            <option value="store_room">Store Room</option>
+            <option value="lab">Lab</option>
+            <option value="office">Office</option>
+            <option value="kitchen">Kitchen</option>
+        </select>
+        <select id="filterStatus">
+            <option value="">All Statuses</option>
+            <option value="received">Received</option>
+            <option value="stored">Stored</option>
+            <option value="in_use">In Use</option>
+            <option value="disposed">Disposed</option>
+        </select>
+        <input type="text" id="searchBox" placeholder="Search by name or barcode...">
+        <button onclick="loadItems()">Refresh</button>
+        <button class="secondary" onclick="showReceiveModal()">+ Receive Item</button>
+    </div>
+
+    <!-- Items table -->
+    <table>
+        <thead>
+            <tr>
+                <th onclick="sortBy('barcode_id')">Barcode</th>
+                <th onclick="sortBy('name')">Name</th>
+                <th onclick="sortBy('category')">Category</th>
+                <th onclick="sortBy('asset_type')">Asset</th>
+                <th onclick="sortBy('current_room')">Room</th>
+                <th onclick="sortBy('status')">Status</th>
+                <th>Weight</th>
+                <th>Position</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+    </table>
+
+    <!-- Receive Item Modal -->
+    <div class="modal-overlay" id="receiveModal">
+        <div class="modal">
+            <h2>Receive New Item</h2>
+            <label>Name</label>
+            <input type="text" id="rcvName" placeholder="Item name">
+            <label>Category</label>
+            <select id="rcvCategory">
+                <option value="consumable">Consumable</option>
+                <option value="reagent">Reagent</option>
+                <option value="sample">Sample</option>
+                <option value="glassware">Glassware</option>
+                <option value="equipment">Equipment</option>
+                <option value="kitchen">Kitchen</option>
+            </select>
+            <label>Asset Type</label>
+            <select id="rcvAsset">
+                <option value="cardboard_box_small">Cardboard Box (Small)</option>
+                <option value="cardboard_box_medium">Cardboard Box (Medium)</option>
+                <option value="cardboard_box_large">Cardboard Box (Large)</option>
+                <option value="reagent_bottle">Reagent Bottle</option>
+                <option value="sample_container">Sample Container</option>
+                <option value="supply_crate">Supply Crate</option>
+            </select>
+            <label>Weight (kg)</label>
+            <input type="number" id="rcvWeight" value="1.0" step="0.1">
+            <label>Room</label>
+            <select id="rcvRoom">
+                <option value="receiving">Receiving</option>
+                <option value="store_room">Store Room</option>
+                <option value="lab">Lab</option>
+                <option value="office">Office</option>
+                <option value="kitchen">Kitchen</option>
+            </select>
+            <div class="btn-row">
+                <button class="btn-cancel" onclick="closeModal('receiveModal')">Cancel</button>
+                <button class="btn-save" onclick="receiveItem()">Receive</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Move Item Modal -->
+    <div class="modal-overlay" id="moveModal">
+        <div class="modal">
+            <h2>Move Item: <span id="moveBarcode"></span></h2>
+            <label>New Room</label>
+            <select id="moveRoom">
+                <option value="receiving">Receiving</option>
+                <option value="store_room">Store Room</option>
+                <option value="lab">Lab</option>
+                <option value="office">Office</option>
+                <option value="kitchen">Kitchen</option>
+            </select>
+            <label>New Status</label>
+            <select id="moveStatus">
+                <option value="received">Received</option>
+                <option value="stored">Stored</option>
+                <option value="in_use">In Use</option>
+            </select>
+            <label>Location Detail</label>
+            <input type="text" id="moveLocation" placeholder="e.g., ShelfRow1_2/Shelf_1">
+            <div class="btn-row">
+                <button class="btn-cancel" onclick="closeModal('moveModal')">Cancel</button>
+                <button class="btn-save" onclick="moveItem()">Move</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- History Modal -->
+    <div class="modal-overlay" id="historyModal">
+        <div class="modal">
+            <h2>History: <span id="histBarcode"></span></h2>
+            <div class="history-list" id="historyList"></div>
+            <div class="btn-row" style="margin-top:15px">
+                <button class="btn-cancel" onclick="closeModal('historyModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8420';
+        let allItems = [];
+        let currentSort = { field: 'barcode_id', asc: true };
+
+        // --- API calls ---
+        async function api(path, opts = {}) {
+            const resp = await fetch(API + path, {
+                headers: { 'Content-Type': 'application/json' },
+                ...opts
+            });
+            if (!resp.ok) throw new Error(`API error: ${resp.status}`);
+            return resp.json();
+        }
+
+        // --- Load data ---
+        async function checkAPI() {
+            try {
+                await api('/health');
+                document.getElementById('apiStatus').textContent = 'API Connected';
+                document.getElementById('apiStatus').className = 'api-status ok';
+                return true;
+            } catch {
+                document.getElementById('apiStatus').textContent = 'API not reachable — start api/run.bat';
+                document.getElementById('apiStatus').className = 'api-status err';
+                return false;
+            }
+        }
+
+        async function loadReport() {
+            try {
+                const report = await api('/report');
+                const cards = document.getElementById('summaryCards');
+                cards.innerHTML = `
+                    <div class="card">
+                        <h3>Total Items</h3>
+                        <div class="value">${report.total}</div>
+                    </div>
+                    ${Object.entries(report.by_room).map(([room, count]) => `
+                        <div class="card">
+                            <h3>${room.replace('_', ' ')}</h3>
+                            <div class="value">${count}</div>
+                        </div>
+                    `).join('')}
+                `;
+            } catch {}
+        }
+
+        async function loadItems() {
+            try {
+                const room = document.getElementById('filterRoom').value;
+                const status = document.getElementById('filterStatus').value;
+                let path = '/items?limit=500';
+                if (room) path += `&room=${room}`;
+                if (status) path += `&status=${status}`;
+                const data = await api(path);
+                allItems = data.items;
+                renderItems();
+                loadReport();
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function renderItems() {
+            const search = document.getElementById('searchBox').value.toLowerCase();
+            let items = allItems;
+            if (search) {
+                items = items.filter(i =>
+                    i.name.toLowerCase().includes(search) ||
+                    i.barcode_id.toLowerCase().includes(search)
+                );
+            }
+            // Sort
+            items.sort((a, b) => {
+                let va = a[currentSort.field] || '';
+                let vb = b[currentSort.field] || '';
+                if (typeof va === 'string') va = va.toLowerCase();
+                if (typeof vb === 'string') vb = vb.toLowerCase();
+                if (va < vb) return currentSort.asc ? -1 : 1;
+                if (va > vb) return currentSort.asc ? 1 : -1;
+                return 0;
+            });
+
+            const tbody = document.getElementById('itemsBody');
+            tbody.innerHTML = items.map(item => {
+                const pos = item.position || {};
+                const posStr = (pos.x || pos.y || pos.z)
+                    ? `(${pos.x?.toFixed(0)}, ${pos.y?.toFixed(0)}, ${pos.z?.toFixed(0)})`
+                    : '-';
+                const statusClass = item.status.replace('_', '-');
+                const roomClass = item.current_room.replace('_', '-');
+                return `<tr>
+                    <td class="clickable" onclick="showHistory('${item.barcode_id}')">${item.barcode_id}</td>
+                    <td>${item.name}</td>
+                    <td>${item.category}</td>
+                    <td style="font-size:0.85em">${(item.asset_type || '').replace(/_/g, ' ')}</td>
+                    <td><span class="room-tag ${roomClass}">${item.current_room.replace('_', ' ')}</span></td>
+                    <td><span class="badge ${statusClass}">${item.status.replace('_', ' ')}</span></td>
+                    <td>${item.weight_kg} kg</td>
+                    <td style="font-size:0.8em; color:#888">${posStr}</td>
+                    <td>
+                        <button class="secondary" style="padding:4px 8px; font-size:0.8em"
+                                onclick="showMoveModal('${item.barcode_id}','${item.current_room}','${item.status}')">Move</button>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        function sortBy(field) {
+            if (currentSort.field === field) currentSort.asc = !currentSort.asc;
+            else { currentSort.field = field; currentSort.asc = true; }
+            renderItems();
+        }
+
+        // --- Receive ---
+        function showReceiveModal() {
+            document.getElementById('receiveModal').classList.add('active');
+            document.getElementById('rcvName').focus();
+        }
+
+        async function receiveItem() {
+            const data = {
+                name: document.getElementById('rcvName').value,
+                category: document.getElementById('rcvCategory').value,
+                asset_type: document.getElementById('rcvAsset').value,
+                weight_kg: parseFloat(document.getElementById('rcvWeight').value),
+                room: document.getElementById('rcvRoom').value,
+            };
+            if (!data.name) { alert('Name is required'); return; }
+            try {
+                const result = await api('/items', { method: 'POST', body: JSON.stringify(data) });
+                alert(`Received: ${result.barcode_id}`);
+                closeModal('receiveModal');
+                document.getElementById('rcvName').value = '';
+                loadItems();
+            } catch (e) { alert('Error: ' + e.message); }
+        }
+
+        // --- Move ---
+        let moveTargetBarcode = '';
+        function showMoveModal(barcode, currentRoom, currentStatus) {
+            moveTargetBarcode = barcode;
+            document.getElementById('moveBarcode').textContent = barcode;
+            document.getElementById('moveRoom').value = currentRoom;
+            document.getElementById('moveStatus').value = currentStatus;
+            document.getElementById('moveModal').classList.add('active');
+        }
+
+        async function moveItem() {
+            const data = {
+                current_room: document.getElementById('moveRoom').value,
+                status: document.getElementById('moveStatus').value,
+                location_detail: document.getElementById('moveLocation').value,
+            };
+            try {
+                await api(`/items/${moveTargetBarcode}`, { method: 'PUT', body: JSON.stringify(data) });
+                closeModal('moveModal');
+                loadItems();
+            } catch (e) { alert('Error: ' + e.message); }
+        }
+
+        // --- History ---
+        async function showHistory(barcode) {
+            try {
+                const data = await api(`/items/${barcode}/history`);
+                document.getElementById('histBarcode').textContent = `${barcode} — ${data.name}`;
+                const list = document.getElementById('historyList');
+                if (data.history.length === 0) {
+                    list.innerHTML = '<p style="color:#888">No history recorded</p>';
+                } else {
+                    list.innerHTML = data.history.map(h => {
+                        let desc = h.action;
+                        if (h.action === 'moved') desc = `Moved: ${h.from_room} &rarr; ${h.to_room}`;
+                        if (h.action === 'status_change') desc = `Status: ${h.from_status} &rarr; ${h.to_status}`;
+                        if (h.action === 'received') desc = h.details || 'Received';
+                        if (h.action === 'position_update') desc = h.details || 'Position updated';
+                        if (h.action === 'disposed') desc = 'Disposed / Removed';
+                        const time = new Date(h.timestamp).toLocaleString();
+                        return `<div class="history-item">
+                            <span class="action">${desc}</span><br>
+                            <span class="time">${time}</span>
+                        </div>`;
+                    }).join('');
+                }
+                document.getElementById('historyModal').classList.add('active');
+            } catch (e) { alert('Error: ' + e.message); }
+        }
+
+        // --- Modal helpers ---
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        // Close modal on overlay click
+        document.querySelectorAll('.modal-overlay').forEach(el => {
+            el.addEventListener('click', e => {
+                if (e.target === el) el.classList.remove('active');
+            });
+        });
+
+        // Search on typing
+        document.getElementById('searchBox').addEventListener('input', renderItems);
+        document.getElementById('filterRoom').addEventListener('change', loadItems);
+        document.getElementById('filterStatus').addEventListener('change', loadItems);
+
+        // --- Init ---
+        async function init() {
+            const ok = await checkAPI();
+            if (ok) loadItems();
+        }
+        init();
+        // Auto-refresh every 30 seconds
+        setInterval(loadItems, 30000);
+    </script>
+</body>
+</html>

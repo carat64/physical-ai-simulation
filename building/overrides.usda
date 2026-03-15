@@ -1,0 +1,15 @@
+#usda 1.0
+(
+    """Manual overrides layer for Physical AI Simulation.
+This file stores your manual edits made in Isaac Sim / Omniverse.
+It is NEVER overwritten by generate_all.py.
+To reset all manual edits, delete this file and re-run gen_session_layer.py."""
+    defaultPrim = "World"
+    metersPerUnit = 0.01
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+}
+

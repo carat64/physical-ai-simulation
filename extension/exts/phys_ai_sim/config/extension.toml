@@ -1,0 +1,18 @@
+[package]
+version = "0.1.0"
+category = "simulation"
+readme = "docs/README.md"
+
+title = "Physical AI Simulation"
+author = "Physical AI Lab"
+maintainer = "Physical AI Lab"
+description = "Facility simulation with inventory tracking, barcode labeling, camera surveillance, and mobile robot control. Manages item flow through receiving, storage, and lab operations."
+keywords = ["simulation", "inventory", "robotics", "warehouse", "tracking", "isaaclab"]
+
+[dependencies]
+# Core Omniverse Kit dependencies (works in both Omniverse Composer and Isaac Sim)
+"omni.kit.uiapp" = {}
+"omni.usd" = {}
+
+[[python.module]]
+name = "phys_ai_sim"
